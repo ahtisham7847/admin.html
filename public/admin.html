@@ -1,357 +1,367 @@
-  <script type="module">
-    import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-app.js";
-    import { getFirestore, collection, doc, getDoc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-firestore.js";
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-app.js";
+  import { getFirestore, collection, doc, runTransaction, onSnapshot } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-firestore.js";
 
-    const firebaseConfig = {
-      apiKey: "AIzaSyBZsjcSFAoxlFOibkIOBp9OxpUiiHOYGco",
-      authDomain: "taskpay-pakistan.firebaseapp.com",
-      projectId: "taskpay-pakistan",
-      storageBucket: "taskpay-pakistan.firebasestorage.app",
-      messagingSenderId: "191464691846",
-      appId: "1:191464691846:web:b8aa9103e10b7e5b891907"
-    };
+  const firebaseConfig = {
+    apiKey: "AIzaSyBZsjcSFAoxlFOibkIOBp9OxpUiiHOYGco",
+    authDomain: "taskpay-pakistan.firebaseapp.com",
+    projectId: "taskpay-pakistan",
+    storageBucket: "taskpay-pakistan.firebasestorage.app",
+    messagingSenderId: "191464691846",
+    appId: "1:191464691846:web:b8aa9103e10b7e5b891907"
+  };
 
-    const ADMIN_PIN = "2026";
-    const SESSION_KEY = "ew_admin_unlocked";
-    const SEEN_KEY = "ew_admin_seen_msgs_v1";
+  const ADMIN_PIN = "2026";
+  const SESSION_KEY = "ew_admin_unlocked";
+  const SEEN_KEY = "ew_admin_seen_msgs_v1";
 
-    const app = initializeApp(firebaseConfig);
-    const db = getFirestore(app);
-
-    let unsubUsers = null;
-    let usersMap = new Map();
-    let selectedPhone = null;
-    let filterMode = "all";
-    let seenMap = loadSeenMap();
-    let initializedSnapshot = false;
-
-    function showReplyStatus(msg, isErr = false) {
-      const sub = document.getElementById("admActiveUserSub");
-      if (!sub) return;
-      sub.textContent = msg;
-      sub.style.color = isErr ? "#b91c1c" : "#0f5132";
+  window.addEventListener("error", (e) => {
+    const sub = document.getElementById("admActiveUserSub");
+    const err = document.getElementById("admLoginErr");
+    const msg = (e && e.message) ? e.message : "Runtime script error";
+    if (sub && document.getElementById("admPanelSection")?.style.display !== "none") {
+      sub.textContent = "Error: " + msg;
+      sub.style.color = "#b91c1c";
+    } else if (err) {
+      err.textContent = "Error: " + msg;
     }
+  });
 
-    function loadSeenMap() {
-      try {
-        const raw = localStorage.getItem(SEEN_KEY);
-        const parsed = raw ? JSON.parse(raw) : {};
-        return parsed && typeof parsed === "object" ? parsed : {};
-      } catch (_) {
-        return {};
-      }
+  const app = initializeApp(firebaseConfig);
+  const db = getFirestore(app);
+
+  let unsubUsers = null;
+  let usersMap = new Map();
+  let selectedPhone = null;
+  let filterMode = "all";
+  let seenMap = loadSeenMap();
+  let initializedSnapshot = false;
+
+  const byId = (id) => document.getElementById(id);
+  const normPhone = (p) => String(p || "").replace(/\s+/g, "").trim();
+
+  function showReplyStatus(msg, isErr = false) {
+    const sub = byId("admActiveUserSub");
+    if (!sub) return;
+    sub.textContent = msg;
+    sub.style.color = isErr ? "#b91c1c" : "#0f5132";
+  }
+
+  function loadSeenMap() {
+    try {
+      const raw = localStorage.getItem(SEEN_KEY);
+      const parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch (_) {
+      return {};
     }
+  }
 
-    function saveSeenMap() {
-      try { localStorage.setItem(SEEN_KEY, JSON.stringify(seenMap)); } catch (_) {}
+  function saveSeenMap() {
+    try { localStorage.setItem(SEEN_KEY, JSON.stringify(seenMap)); } catch (_) {}
+  }
+
+  function msgKey(m, idx) {
+    return String((m && m.id) || ((m && m.createdAt) ? `${m.createdAt}_${idx}` : `idx_${idx}`));
+  }
+
+  function getUnreadCount(u) {
+    const msgs = Array.isArray(u.supportMessages) ? u.supportMessages : [];
+    if (!msgs.length) return 0;
+    const key = normPhone(u.phone);
+    const seenId = seenMap[key] || seenMap[u.phone];
+    const seenIdx = seenId ? msgs.findIndex((m, idx) => msgKey(m, idx) === seenId) : -1;
+    let unread = 0;
+    for (let i = seenIdx + 1; i < msgs.length; i++) {
+      if ((msgs[i] && msgs[i].sender) !== "support") unread++;
     }
+    return unread;
+  }
 
-    function msgKey(m, idx) {
-      return String((m && m.id) || ((m && m.createdAt) ? `${m.createdAt}_${idx}` : `idx_${idx}`));
-    }
+  function markUserSeen(phone) {
+    const key = normPhone(phone);
+    const u = usersMap.get(key) || usersMap.get(phone);
+    if (!u) return;
+    const msgs = Array.isArray(u.supportMessages) ? u.supportMessages : [];
+    if (!msgs.length) return;
+    seenMap[key] = msgKey(msgs[msgs.length - 1], msgs.length - 1);
+    saveSeenMap();
+  }
 
-    function getUnreadCount(u) {
-      const msgs = Array.isArray(u.supportMessages) ? u.supportMessages : [];
-      if (!msgs.length) return 0;
-      const seenId = seenMap[u.phone];
-      let seenIdx = -1;
-      if (seenId) {
-        seenIdx = msgs.findIndex((m, idx) => msgKey(m, idx) === seenId);
-      }
-      let unread = 0;
-      for (let i = seenIdx + 1; i < msgs.length; i++) {
-        if ((msgs[i] && msgs[i].sender) !== "support") unread++;
-      }
-      return unread;
-    }
+  function playPing() {
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      const ctx = new Ctx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.value = 780;
+      gain.gain.value = 0.06;
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.14);
+    } catch (_) {}
+  }
 
-    function markUserSeen(phone) {
-      const u = usersMap.get(phone);
-      if (!u) return;
-      const msgs = Array.isArray(u.supportMessages) ? u.supportMessages : [];
-      if (!msgs.length) return;
-      seenMap[phone] = msgKey(msgs[msgs.length - 1], msgs.length - 1);
-      saveSeenMap();
-    }
+  function esc(s) {
+    return String(s || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
 
-    function playPing() {
-      try {
-        const Ctx = window.AudioContext || window.webkitAudioContext;
-        if (!Ctx) return;
-        const ctx = new Ctx();
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = "sine";
-        osc.frequency.value = 780;
-        gain.gain.value = 0.06;
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start();
-        osc.stop(ctx.currentTime + 0.14);
-      } catch (_) {}
-    }
+  function fmtTime(v) {
+    if (!v) return "";
+    const d = new Date(v);
+    if (Number.isNaN(d.getTime())) return String(v);
+    return d.toLocaleDateString([], { day: "2-digit", month: "short" }) + " • " +
+           d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  }
 
-    function esc(s) {
-      return String(s || "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
-    }
+  function startListening() {
+    if (unsubUsers) unsubUsers();
+    initializedSnapshot = false;
+    unsubUsers = onSnapshot(collection(db, "bank_users"), (snap) => {
+      const prevCounts = new Map();
+      usersMap.forEach((u, phone) => prevCounts.set(phone, getUnreadCount(u)));
 
-    function fmtTime(v) {
-      if (!v) return "";
-      const d = new Date(v);
-      if (Number.isNaN(d.getTime())) return String(v);
-      return d.toLocaleDateString([], { day: "2-digit", month: "short" }) + " • " +
-             d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-    }
-
-    function startListening() {
-      if (unsubUsers) unsubUsers();
-      initializedSnapshot = false;
-      unsubUsers = onSnapshot(collection(db, "bank_users"), (snap) => {
-        const prevCounts = new Map();
-        usersMap.forEach((u, phone) => prevCounts.set(phone, getUnreadCount(u)));
-
-        usersMap.clear();
-        snap.forEach((d) => {
-          const data = d.data() || {};
-          usersMap.set(d.id, { phone: d.id, ...data });
-        });
-
-        if (selectedPhone && usersMap.has(selectedPhone)) {
-          markUserSeen(selectedPhone);
-        }
-
-        let gotNewIncoming = false;
-        if (initializedSnapshot) {
-          usersMap.forEach((u, phone) => {
-            if (phone === selectedPhone) return;
-            const nowUnread = getUnreadCount(u);
-            const oldUnread = prevCounts.get(phone) || 0;
-            if (nowUnread > oldUnread) gotNewIncoming = true;
-          });
-        }
-        initializedSnapshot = true;
-        if (gotNewIncoming) playPing();
-
-        renderUserList();
-        renderActiveChat();
-      }, (err) => {
-        showReplyStatus("Snapshot error: " + (err && err.message ? err.message : "Check Firestore rules"), true);
+      usersMap.clear();
+      snap.forEach((d) => {
+        const key = normPhone(d.id);
+        const data = d.data() || {};
+        usersMap.set(key, { phone: d.id, _docId: d.id, ...data });
       });
-    }
 
-    function enterPanel(label) {
-      try { sessionStorage.setItem(SESSION_KEY, label || "Admin"); } catch (_) {}
-      document.getElementById("admLoginSection").style.display = "none";
-      document.getElementById("admPanelSection").style.display = "block";
-      document.getElementById("admStatusText").textContent = "Unlocked as " + (label || "Admin");
-      document.getElementById("admTopActions").innerHTML =
-        `<button type="button" class="adm-btn adm-btn-danger" onclick="logoutAdmin()">Lock</button>`;
-      startListening();
-    }
-
-    window.loginAdmin = function() {
-      const pin = (document.getElementById("admPinInput").value || "").trim();
-      const label = (document.getElementById("admNameInput").value || "Support").trim();
-      const err = document.getElementById("admLoginErr");
-      if (pin !== ADMIN_PIN) {
-        err.textContent = "Invalid Admin PIN.";
-        return;
+      if (selectedPhone && usersMap.has(selectedPhone)) {
+        markUserSeen(selectedPhone);
       }
-      err.textContent = "";
-      enterPanel(label);
-    };
 
-    window.logoutAdmin = function() {
-      if (unsubUsers) { unsubUsers(); unsubUsers = null; }
-      selectedPhone = null;
-      document.title = "Easy Wallet — Support Admin";
-      try { sessionStorage.removeItem(SESSION_KEY); } catch (_) {}
-      document.getElementById("admPanelSection").style.display = "none";
-      document.getElementById("admLoginSection").style.display = "block";
-      document.getElementById("admTopActions").innerHTML = "";
-      document.getElementById("admStatusText").textContent = "Locked";
-      document.getElementById("admPinInput").value = "";
-    };
+      let gotNewIncoming = false;
+      if (initializedSnapshot) {
+        usersMap.forEach((u, phone) => {
+          if (phone === selectedPhone) return;
+          if (getUnreadCount(u) > (prevCounts.get(phone) || 0)) gotNewIncoming = true;
+        });
+      }
+      initializedSnapshot = true;
+      if (gotNewIncoming) playPing();
 
-    window.setFilterMode = function(mode) {
-      filterMode = mode;
-      document.getElementById("admFilterAll").classList.toggle("active", mode === "all");
-      document.getElementById("admFilterUnread").classList.toggle("active", mode === "unread");
-      renderUserList();
-    };
-
-    window.selectUser = function(phone) {
-      selectedPhone = String(phone || "").trim();
-      markUserSeen(selectedPhone);
       renderUserList();
       renderActiveChat();
-      const input = document.getElementById("admReplyInput");
-      const btn = document.getElementById("admReplyBtn");
-      input.disabled = false;
-      btn.disabled = false;
-      input.focus();
-    };
+    }, (err) => {
+      showReplyStatus("Snapshot error: " + (err && err.message ? err.message : "Check Firestore rules"), true);
+    });
+  }
 
-    window.renderUserList = function() {
-      const q = (document.getElementById("admSearchInput").value || "").trim().toLowerCase();
-      const listEl = document.getElementById("admUserList");
+  function enterPanel(label) {
+    try { sessionStorage.setItem(SESSION_KEY, label || "Admin"); } catch (_) {}
+    const loginEl = byId("admLoginSection");
+    const panelEl = byId("admPanelSection");
+    const statusEl = byId("admStatusText");
+    const topEl = byId("admTopActions");
+    if (loginEl) loginEl.style.display = "none";
+    if (panelEl) panelEl.style.display = "block";
+    if (statusEl) statusEl.textContent = "Unlocked as " + (label || "Admin");
+    if (topEl) {
+      topEl.innerHTML = `<button type="button" class="adm-btn adm-btn-danger" onclick="logoutAdmin()">Lock</button>`;
+    }
+    startListening();
+  }
 
-      let totalUnread = 0;
-      let unreadThreads = 0;
-      usersMap.forEach((u) => {
-        const c = getUnreadCount(u);
-        if (c > 0) {
-          totalUnread += c;
-          unreadThreads++;
-        }
+  window.loginAdmin = function() {
+    const pin = (byId("admPinInput")?.value || "").trim();
+    const label = (byId("admNameInput")?.value || "Support").trim();
+    const err = byId("admLoginErr");
+    if (pin !== ADMIN_PIN) {
+      if (err) err.textContent = "Invalid Admin PIN.";
+      return;
+    }
+    if (err) err.textContent = "";
+    enterPanel(label);
+  };
+
+  window.logoutAdmin = function() {
+    if (unsubUsers) { unsubUsers(); unsubUsers = null; }
+    selectedPhone = null;
+    document.title = "Easy Wallet — Support Admin";
+    try { sessionStorage.removeItem(SESSION_KEY); } catch (_) {}
+    if (byId("admPanelSection")) byId("admPanelSection").style.display = "none";
+    if (byId("admLoginSection")) byId("admLoginSection").style.display = "block";
+    if (byId("admTopActions")) byId("admTopActions").innerHTML = "";
+    if (byId("admStatusText")) byId("admStatusText").textContent = "Locked";
+    if (byId("admPinInput")) byId("admPinInput").value = "";
+  };
+
+  window.setFilterMode = function(mode) {
+    filterMode = mode;
+    byId("admFilterAll")?.classList.toggle("active", mode === "all");
+    byId("admFilterUnread")?.classList.toggle("active", mode === "unread");
+    renderUserList();
+  };
+
+  window.selectUser = function(phone) {
+    selectedPhone = normPhone(phone);
+    markUserSeen(selectedPhone);
+    renderUserList();
+    renderActiveChat();
+    const input = byId("admReplyInput");
+    const btn = byId("admReplyBtn");
+    if (input) { input.disabled = false; input.focus(); }
+    if (btn) btn.disabled = false;
+  };
+
+  window.renderUserList = function() {
+    const listEl = byId("admUserList");
+    if (!listEl) return;
+    const q = (byId("admSearchInput")?.value || "").trim().toLowerCase();
+
+    let totalUnread = 0;
+    let unreadThreads = 0;
+    usersMap.forEach((u) => {
+      const c = getUnreadCount(u);
+      if (c > 0) { totalUnread += c; unreadThreads++; }
+    });
+
+    const summaryEl = byId("admUnreadSummary");
+    if (summaryEl) {
+      summaryEl.textContent = totalUnread > 0 ? `${totalUnread} new (${unreadThreads} chats)` : "0 new";
+    }
+    document.title = totalUnread > 0 ? `(${totalUnread}) Easy Wallet Admin` : "Easy Wallet — Support Admin";
+
+    const items = Array.from(usersMap.values())
+      .filter((u) => {
+        if (filterMode === "unread" && getUnreadCount(u) === 0) return false;
+        if (!q) return true;
+        return normPhone(u.phone).toLowerCase().includes(q) || String(u.name || "").toLowerCase().includes(q);
+      })
+      .sort((a, b) => {
+        const au = getUnreadCount(a) > 0 ? 1 : 0;
+        const bu = getUnreadCount(b) > 0 ? 1 : 0;
+        if (bu !== au) return bu - au;
+        const am = Array.isArray(a.supportMessages) ? a.supportMessages : [];
+        const bm = Array.isArray(b.supportMessages) ? b.supportMessages : [];
+        return String(bm.length ? (bm[bm.length - 1].createdAt || "") : "")
+          .localeCompare(String(am.length ? (am[am.length - 1].createdAt || "") : ""));
       });
-      document.getElementById("admUnreadSummary").textContent =
-        totalUnread > 0 ? `${totalUnread} new (${unreadThreads} chats)` : "0 new";
-      document.title = totalUnread > 0
-        ? `(${totalUnread}) Easy Wallet Admin`
-        : "Easy Wallet — Support Admin";
 
-      const items = Array.from(usersMap.values())
-        .filter((u) => {
-          if (filterMode === "unread" && getUnreadCount(u) === 0) return false;
-          if (!q) return true;
-          return (u.phone || "").toLowerCase().includes(q) || (u.name || "").toLowerCase().includes(q);
-        })
-        .sort((a, b) => {
-          const aUnread = getUnreadCount(a) > 0 ? 1 : 0;
-          const bUnread = getUnreadCount(b) > 0 ? 1 : 0;
-          if (bUnread !== aUnread) return bUnread - aUnread;
-
-          const aMsgs = Array.isArray(a.supportMessages) ? a.supportMessages : [];
-          const bMsgs = Array.isArray(b.supportMessages) ? b.supportMessages : [];
-          const aLast = aMsgs.length ? (aMsgs[aMsgs.length - 1].createdAt || "") : "";
-          const bLast = bMsgs.length ? (bMsgs[bMsgs.length - 1].createdAt || "") : "";
-          return String(bLast).localeCompare(String(aLast));
-        });
-
-      if (!items.length) {
-        listEl.innerHTML = `<div style="font-size:12px; color:#6b7280;">${filterMode === "unread" ? "No unread chats." : "No users found."}</div>`;
-        return;
-      }
-
-      listEl.innerHTML = items.map((u) => {
-        const msgs = Array.isArray(u.supportMessages) ? u.supportMessages : [];
-        const lastObj = msgs.length ? msgs[msgs.length - 1] : null;
-        const last = lastObj ? lastObj.text : "No support messages yet";
-        const unread = getUnreadCount(u);
-        const active = u.phone === selectedPhone ? "active" : "";
-        const unreadCls = unread > 0 ? "unread" : "";
-        const pill = unread > 0 ? `<span class="adm-new-pill">${unread} NEW</span>` : "";
-        return `
-          <button type="button" class="adm-user-item ${unreadCls} ${active}" onclick="selectUser('${esc(u.phone)}')">
-            <div class="adm-user-top">
-              <div class="adm-user-phone">${esc(u.phone)}</div>
-              ${pill}
-            </div>
-            <div class="adm-user-meta">${esc(u.name || "Wallet Holder")} • Bal: ${Number(u.balance || 0).toLocaleString()} Rs</div>
-            <div class="adm-badge">${msgs.length} msgs • ${esc(String(last).slice(0, 28))}</div>
-          </button>
-        `;
-      }).join("");
-    };
-
-    function renderActiveChat() {
-      const box = document.getElementById("admChatBox");
-      const title = document.getElementById("admActiveUserTitle");
-      const sub = document.getElementById("admActiveUserSub");
-
-      if (!selectedPhone || !usersMap.has(selectedPhone)) {
-        title.textContent = "Select a user";
-        sub.textContent = "Messages load from Firestore bank_users";
-        sub.style.color = "#6b7280";
-        box.innerHTML = `<div style="margin:auto; font-size:12.5px; color:#6b7280;">Select any user on the left to view chat.</div>`;
-        return;
-      }
-
-      const u = usersMap.get(selectedPhone);
-      const msgs = Array.isArray(u.supportMessages) ? u.supportMessages : [];
-      title.textContent = `${u.name || "Wallet Holder"} (${u.phone})`;
-      sub.textContent = `Tokens: ${Number(u.tokens || 0)} • Balance: ${Number(u.balance || 0).toLocaleString()} Rs`;
-      sub.style.color = "#6b7280";
-
-      if (!msgs.length) {
-        box.innerHTML = `<div style="margin:auto; font-size:12.5px; color:#6b7280;">No messages in this thread yet.</div>`;
-        return;
-      }
-
-      box.innerHTML = msgs.map((m) => {
-        const cls = m.sender === "support" ? "support" : "user";
-        const who = m.sender === "support" ? "Support" : "User";
-        return `
-          <div class="adm-msg ${cls}">
-            <div>${esc(m.text)}</div>
-            <div class="adm-msg-time">${who} • ${esc(fmtTime(m.createdAt || m.time))}</div>
-          </div>
-        `;
-      }).join("");
-      box.scrollTop = box.scrollHeight;
+    if (!items.length) {
+      listEl.innerHTML = `<div style="font-size:12px; color:#6b7280;">${filterMode === "unread" ? "No unread chats." : "No users found."}</div>`;
+      return;
     }
 
-    window.sendAdminReply = async function(ev) {
-      if (ev && typeof ev.preventDefault === "function") ev.preventDefault();
-      if (!selectedPhone) {
-        showReplyStatus("Pehle koi user select karein.", true);
-        return;
-      }
+    listEl.innerHTML = items.map((u) => {
+      const key = normPhone(u.phone);
+      const msgs = Array.isArray(u.supportMessages) ? u.supportMessages : [];
+      const last = msgs.length ? msgs[msgs.length - 1].text : "No support messages yet";
+      const unread = getUnreadCount(u);
+      return `
+        <button type="button" class="adm-user-item ${unread > 0 ? "unread" : ""} ${key === selectedPhone ? "active" : ""}" onclick="selectUser('${esc(key)}')">
+          <div class="adm-user-top">
+            <div class="adm-user-phone">${esc(u.phone)}</div>
+            ${unread > 0 ? `<span class="adm-new-pill">${unread} NEW</span>` : ""}
+          </div>
+          <div class="adm-user-meta">${esc(u.name || "Wallet Holder")} • Bal: ${Number(u.balance || 0).toLocaleString()} Rs</div>
+          <div class="adm-badge">${msgs.length} msgs • ${esc(String(last).slice(0, 28))}</div>
+        </button>
+      `;
+    }).join("");
+  };
 
-      const input = document.getElementById("admReplyInput");
-      const btn = document.getElementById("admReplyBtn");
-      const text = (input.value || "").trim();
-      if (!text) return;
+  function renderActiveChat() {
+    const box = byId("admChatBox");
+    const title = byId("admActiveUserTitle");
+    const sub = byId("admActiveUserSub");
+    if (!box || !title || !sub) return;
 
-      const targetPhone = String(selectedPhone).trim();
-      btn.disabled = true;
-      showReplyStatus("Sending reply...", false);
+    if (!selectedPhone || !usersMap.has(selectedPhone)) {
+      title.textContent = "Select a user";
+      sub.textContent = "Messages load from Firestore bank_users";
+      sub.style.color = "#6b7280";
+      box.innerHTML = `<div style="margin:auto; font-size:12.5px; color:#6b7280;">Select any user on the left to view chat.</div>`;
+      return;
+    }
 
-      try {
-        const ref = doc(db, "bank_users", targetPhone);
-        const snap = await getDoc(ref);
-        const data = snap.exists() ? snap.data() : {};
+    const u = usersMap.get(selectedPhone);
+    const msgs = Array.isArray(u.supportMessages) ? u.supportMessages : [];
+    title.textContent = `${u.name || "Wallet Holder"} (${u.phone})`;
+    sub.textContent = `Tokens: ${Number(u.tokens || 0)} • Balance: ${Number(u.balance || 0).toLocaleString()} Rs`;
+    sub.style.color = "#6b7280";
+
+    if (!msgs.length) {
+      box.innerHTML = `<div style="margin:auto; font-size:12.5px; color:#6b7280;">No messages in this thread yet.</div>`;
+      return;
+    }
+
+    box.innerHTML = msgs.map((m) => `
+      <div class="adm-msg ${m.sender === "support" ? "support" : "user"}">
+        <div>${esc(m.text)}</div>
+        <div class="adm-msg-time">${m.sender === "support" ? "Support" : "User"} • ${esc(fmtTime(m.createdAt || m.time))}</div>
+      </div>
+    `).join("");
+    box.scrollTop = box.scrollHeight;
+  }
+
+  window.sendAdminReply = async function(ev) {
+    if (ev && typeof ev.preventDefault === "function") ev.preventDefault();
+    const input = byId("admReplyInput");
+    const btn = byId("admReplyBtn");
+    if (!input || !btn || btn.disabled) return;
+
+    if (!selectedPhone) {
+      showReplyStatus("Pehle koi user select karein.", true);
+      return;
+    }
+
+    const text = (input.value || "").trim();
+    if (!text) return;
+
+    const cached = usersMap.get(selectedPhone);
+    const docId = (cached && cached._docId) || selectedPhone;
+    const ref = doc(db, "bank_users", docId);
+
+    btn.disabled = true;
+    showReplyStatus("Sending reply...", false);
+
+    try {
+      let nextMsgs = [];
+      await runTransaction(db, async (tx) => {
+        const snap = await tx.get(ref);
+        const data = snap.exists() ? (snap.data() || {}) : {};
         const msgs = Array.isArray(data.supportMessages) ? data.supportMessages : [];
-
-        const newMsg = {
+        nextMsgs = msgs.concat([{
           id: "adm_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
           sender: "support",
           text,
           createdAt: new Date().toISOString()
-        };
+        }]);
+        tx.set(ref, { supportMessages: nextMsgs }, { merge: true });
+      });
 
-        const nextMsgs = msgs.concat([newMsg]);
-        await setDoc(ref, { supportMessages: nextMsgs }, { merge: true });
+      seenMap[selectedPhone] = msgKey(nextMsgs[nextMsgs.length - 1], nextMsgs.length - 1);
+      saveSeenMap();
+      input.value = "";
 
-        seenMap[targetPhone] = msgKey(nextMsgs[nextMsgs.length - 1], nextMsgs.length - 1);
-        saveSeenMap();
-        input.value = "";
-
-        const cached = usersMap.get(targetPhone);
-        if (cached) {
-          cached.supportMessages = nextMsgs;
-          renderActiveChat();
-          renderUserList();
-        }
-        showReplyStatus("Reply sent.", false);
-      } catch (e) {
-        const code = e && e.code ? e.code + ": " : "";
-        const detail = e && e.message ? e.message : "Unknown error";
-        showReplyStatus("Reply failed (" + code + detail + ")", true);
-        alert("Reply failed: " + code + detail);
-      } finally {
-        btn.disabled = false;
-        input.focus();
+      if (cached) {
+        cached.supportMessages = nextMsgs;
+        renderActiveChat();
+        renderUserList();
       }
-    };
+      showReplyStatus("Reply sent.", false);
+    } catch (e) {
+      const msg = (e && e.code ? e.code + ": " : "") + (e && e.message ? e.message : "Unknown error");
+      showReplyStatus("Reply failed (" + msg + ")", true);
+      alert("Reply failed: " + msg);
+    } finally {
+      btn.disabled = false;
+      input.focus();
+    }
+  };
 
-    try {
-      const saved = sessionStorage.getItem(SESSION_KEY);
-      if (saved) enterPanel(saved);
-    } catch (_) {}
-  </script>
+  try {
+    const saved = sessionStorage.getItem(SESSION_KEY);
+    if (saved) enterPanel(saved);
+  } catch (_) {}
+</script>
