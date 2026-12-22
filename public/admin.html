@@ -19,9 +19,13 @@
       border: none; border-radius: 10px; padding: 8px 12px;
       font-size: 12px; font-weight: 800; cursor: pointer;
     }
-    .adm-btn-light { background: #fef08a; color: #14532d; }
     .adm-btn-danger { background: #fee2e2; color: #991b1b; }
     .adm-btn-primary { background: #0f5132; color: #ffffff; }
+    .adm-btn-chip {
+      border: 1px solid #cbd5e1; background: #f8fafc; color: #334155;
+      border-radius: 999px; padding: 5px 10px; font-size: 11px; font-weight: 800; cursor: pointer;
+    }
+    .adm-btn-chip.active { background: #0f5132; color: #ffffff; border-color: #0f5132; }
 
     .adm-wrap { max-width: 920px; margin: 0 auto; padding: 16px; }
     .adm-card {
@@ -29,7 +33,6 @@
       padding: 16px; box-shadow: 0 4px 16px rgba(15, 23, 42, 0.05);
     }
 
-    /* Login */
     .adm-login { max-width: 380px; margin: 48px auto; }
     .adm-login h1 { font-size: 20px; font-weight: 900; margin-bottom: 6px; color: #0f5132; }
     .adm-login p { font-size: 12.5px; color: #4b5563; margin-bottom: 14px; }
@@ -42,22 +45,34 @@
     .adm-input:focus { border-color: #0f5132; }
     .adm-err { color: #b91c1c; font-size: 12px; font-weight: 700; margin-bottom: 10px; min-height: 18px; }
 
-    /* Layout */
-    .adm-grid { display: grid; grid-template-columns: 290px 1fr; gap: 14px; }
+    .adm-grid { display: grid; grid-template-columns: 310px 1fr; gap: 14px; }
     @media (max-width: 720px) { .adm-grid { grid-template-columns: 1fr; } }
+
+    .adm-list-head {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 8px; margin-bottom: 10px; flex-wrap: wrap;
+    }
+    .adm-filter-row { display: flex; gap: 6px; margin-bottom: 10px; }
 
     .adm-users { max-height: 520px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
     .adm-user-item {
       border: 1.5px solid #e2e7e2; border-radius: 13px; padding: 10px 12px;
       background: #f9fafb; cursor: pointer; text-align: left;
     }
+    .adm-user-item.unread { border-color: #d97706; background: #fffbeb; }
     .adm-user-item.active { border-color: #0f5132; background: #ecfdf5; }
+    .adm-user-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
     .adm-user-phone { font-size: 13.5px; font-weight: 800; color: #111827; }
+    .adm-new-pill {
+      background: #dc2626; color: #ffffff; font-size: 10px; font-weight: 900;
+      padding: 2px 7px; border-radius: 999px; white-space: nowrap;
+    }
     .adm-user-meta { font-size: 11px; color: #4b5563; margin-top: 2px; }
     .adm-badge {
       display: inline-block; margin-top: 5px; font-size: 10px; font-weight: 800;
       padding: 2px 7px; border-radius: 999px; background: #fef9c3; color: #713f12;
     }
+    .adm-user-item.unread .adm-badge { background: #fde68a; color: #78350f; }
 
     .adm-chat-box {
       height: 380px; overflow-y: auto; background: #f8faf9;
@@ -82,7 +97,6 @@
   </header>
 
   <main class="adm-wrap">
-    <!-- Login Screen -->
     <section class="adm-card adm-login" id="admLoginSection">
       <h1>Support Login</h1>
       <p>Enter your Admin PIN to open saved user chats and send replies.</p>
@@ -98,11 +112,19 @@
       <button type="button" class="adm-btn adm-btn-primary" style="width:100%; padding:12px;" onclick="loginAdmin()">Unlock Panel</button>
     </section>
 
-    <!-- Panel Screen -->
     <section id="admPanelSection" style="display:none;">
       <div class="adm-grid">
         <div class="adm-card">
-          <div style="font-size:14px; font-weight:800; margin-bottom:10px;">Users &amp; Chats</div>
+          <div class="adm-list-head">
+            <div style="font-size:14px; font-weight:800;">Users &amp; Chats</div>
+            <div id="admUnreadSummary" style="font-size:11px; font-weight:800; color:#b45309;">0 new</div>
+          </div>
+
+          <div class="adm-filter-row">
+            <button type="button" class="adm-btn-chip active" id="admFilterAll" onclick="setFilterMode('all')">All</button>
+            <button type="button" class="adm-btn-chip" id="admFilterUnread" onclick="setFilterMode('unread')">Unread Only</button>
+          </div>
+
           <input type="search" class="adm-input" id="admSearchInput" placeholder="Search phone or name..." oninput="renderUserList()" style="margin-bottom:10px; padding:9px 11px; font-size:13px;" />
           <div class="adm-users" id="admUserList"></div>
         </div>
@@ -143,6 +165,7 @@
 
     const ADMIN_PIN = "2026";
     const SESSION_KEY = "ew_admin_unlocked";
+    const SEEN_KEY = "ew_admin_seen_msgs_v1";
 
     const app = initializeApp(firebaseConfig);
     const db = getFirestore(app);
@@ -150,6 +173,68 @@
     let unsubUsers = null;
     let usersMap = new Map();
     let selectedPhone = null;
+    let filterMode = "all";
+    let seenMap = loadSeenMap();
+    let initializedSnapshot = false;
+
+    function loadSeenMap() {
+      try {
+        const raw = localStorage.getItem(SEEN_KEY);
+        const parsed = raw ? JSON.parse(raw) : {};
+        return parsed && typeof parsed === "object" ? parsed : {};
+      } catch (_) {
+        return {};
+      }
+    }
+
+    function saveSeenMap() {
+      try { localStorage.setItem(SEEN_KEY, JSON.stringify(seenMap)); } catch (_) {}
+    }
+
+    function msgKey(m, idx) {
+      return String((m && m.id) || ((m && m.createdAt) ? `${m.createdAt}_${idx}` : `idx_${idx}`));
+    }
+
+    function getUnreadCount(u) {
+      const msgs = Array.isArray(u.supportMessages) ? u.supportMessages : [];
+      if (!msgs.length) return 0;
+      const seenId = seenMap[u.phone];
+      let seenIdx = -1;
+      if (seenId) {
+        seenIdx = msgs.findIndex((m, idx) => msgKey(m, idx) === seenId);
+      }
+      let unread = 0;
+      for (let i = seenIdx + 1; i < msgs.length; i++) {
+        if ((msgs[i] && msgs[i].sender) !== "support") unread++;
+      }
+      return unread;
+    }
+
+    function markUserSeen(phone) {
+      const u = usersMap.get(phone);
+      if (!u) return;
+      const msgs = Array.isArray(u.supportMessages) ? u.supportMessages : [];
+      if (!msgs.length) return;
+      seenMap[phone] = msgKey(msgs[msgs.length - 1], msgs.length - 1);
+      saveSeenMap();
+    }
+
+    function playPing() {
+      try {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return;
+        const ctx = new Ctx();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.value = 780;
+        gain.gain.value = 0.06;
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.14);
+      } catch (_) {}
+    }
 
     function esc(s) {
       return String(s || "")
@@ -169,12 +254,33 @@
 
     function startListening() {
       if (unsubUsers) unsubUsers();
+      initializedSnapshot = false;
       unsubUsers = onSnapshot(collection(db, "bank_users"), (snap) => {
+        const prevCounts = new Map();
+        usersMap.forEach((u, phone) => prevCounts.set(phone, getUnreadCount(u)));
+
         usersMap.clear();
         snap.forEach((d) => {
           const data = d.data() || {};
           usersMap.set(d.id, { phone: d.id, ...data });
         });
+
+        if (selectedPhone && usersMap.has(selectedPhone)) {
+          markUserSeen(selectedPhone);
+        }
+
+        let gotNewIncoming = false;
+        if (initializedSnapshot) {
+          usersMap.forEach((u, phone) => {
+            if (phone === selectedPhone) return;
+            const nowUnread = getUnreadCount(u);
+            const oldUnread = prevCounts.get(phone) || 0;
+            if (nowUnread > oldUnread) gotNewIncoming = true;
+          });
+        }
+        initializedSnapshot = true;
+        if (gotNewIncoming) playPing();
+
         renderUserList();
         renderActiveChat();
       });
@@ -205,6 +311,7 @@
     window.logoutAdmin = function() {
       if (unsubUsers) { unsubUsers(); unsubUsers = null; }
       selectedPhone = null;
+      document.title = "Easy Wallet — Support Admin";
       try { sessionStorage.removeItem(SESSION_KEY); } catch (_) {}
       document.getElementById("admPanelSection").style.display = "none";
       document.getElementById("admLoginSection").style.display = "block";
@@ -213,8 +320,16 @@
       document.getElementById("admPinInput").value = "";
     };
 
+    window.setFilterMode = function(mode) {
+      filterMode = mode;
+      document.getElementById("admFilterAll").classList.toggle("active", mode === "all");
+      document.getElementById("admFilterUnread").classList.toggle("active", mode === "unread");
+      renderUserList();
+    };
+
     window.selectUser = function(phone) {
       selectedPhone = phone;
+      markUserSeen(phone);
       renderUserList();
       renderActiveChat();
       document.getElementById("admReplyInput").disabled = false;
@@ -225,12 +340,33 @@
     window.renderUserList = function() {
       const q = (document.getElementById("admSearchInput").value || "").trim().toLowerCase();
       const listEl = document.getElementById("admUserList");
+
+      let totalUnread = 0;
+      let unreadThreads = 0;
+      usersMap.forEach((u) => {
+        const c = getUnreadCount(u);
+        if (c > 0) {
+          totalUnread += c;
+          unreadThreads++;
+        }
+      });
+      document.getElementById("admUnreadSummary").textContent =
+        totalUnread > 0 ? `${totalUnread} new (${unreadThreads} chats)` : "0 new";
+      document.title = totalUnread > 0
+        ? `(${totalUnread}) Easy Wallet Admin`
+        : "Easy Wallet — Support Admin";
+
       const items = Array.from(usersMap.values())
         .filter((u) => {
+          if (filterMode === "unread" && getUnreadCount(u) === 0) return false;
           if (!q) return true;
           return (u.phone || "").toLowerCase().includes(q) || (u.name || "").toLowerCase().includes(q);
         })
         .sort((a, b) => {
+          const aUnread = getUnreadCount(a) > 0 ? 1 : 0;
+          const bUnread = getUnreadCount(b) > 0 ? 1 : 0;
+          if (bUnread !== aUnread) return bUnread - aUnread;
+
           const aMsgs = Array.isArray(a.supportMessages) ? a.supportMessages : [];
           const bMsgs = Array.isArray(b.supportMessages) ? b.supportMessages : [];
           const aLast = aMsgs.length ? (aMsgs[aMsgs.length - 1].createdAt || "") : "";
@@ -239,17 +375,24 @@
         });
 
       if (!items.length) {
-        listEl.innerHTML = `<div style="font-size:12px; color:#6b7280;">No users found.</div>`;
+        listEl.innerHTML = `<div style="font-size:12px; color:#6b7280;">${filterMode === "unread" ? "No unread chats." : "No users found."}</div>`;
         return;
       }
 
       listEl.innerHTML = items.map((u) => {
         const msgs = Array.isArray(u.supportMessages) ? u.supportMessages : [];
-        const last = msgs.length ? msgs[msgs.length - 1].text : "No support messages yet";
+        const lastObj = msgs.length ? msgs[msgs.length - 1] : null;
+        const last = lastObj ? lastObj.text : "No support messages yet";
+        const unread = getUnreadCount(u);
         const active = u.phone === selectedPhone ? "active" : "";
+        const unreadCls = unread > 0 ? "unread" : "";
+        const pill = unread > 0 ? `<span class="adm-new-pill">${unread} NEW</span>` : "";
         return `
-          <button type="button" class="adm-user-item ${active}" onclick="selectUser('${esc(u.phone)}')">
-            <div class="adm-user-phone">${esc(u.phone)}</div>
+          <button type="button" class="adm-user-item ${unreadCls} ${active}" onclick="selectUser('${esc(u.phone)}')">
+            <div class="adm-user-top">
+              <div class="adm-user-phone">${esc(u.phone)}</div>
+              ${pill}
+            </div>
             <div class="adm-user-meta">${esc(u.name || "Wallet Holder")} • Bal: ${Number(u.balance || 0).toLocaleString()} Rs</div>
             <div class="adm-badge">${msgs.length} msgs • ${esc(String(last).slice(0, 28))}</div>
           </button>
@@ -313,6 +456,8 @@
           createdAt: new Date().toISOString()
         }]);
         await setDoc(ref, { supportMessages: nextMsgs }, { merge: true });
+        seenMap[selectedPhone] = msgKey(nextMsgs[nextMsgs.length - 1], nextMsgs.length - 1);
+        saveSeenMap();
         input.value = "";
       } catch (e) {
         alert("Reply failed: " + (e.message || "Permission denied"));
