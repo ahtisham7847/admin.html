@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Easy Wallet — Support Admin</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: #eef2ef; color: #111827; min-height: 100vh; }
+
+    .adm-header {
+      position: sticky; top: 0; z-index: 20;
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 12px 16px; background: #0f5132; color: #ffffff;
+    }
+    .adm-title { font-size: 16px; font-weight: 800; }
+    .adm-sub { font-size: 11px; color: #bbf7d0; }
+    .adm-btn {
+      border: none; border-radius: 10px; padding: 8px 12px;
+      font-size: 12px; font-weight: 800; cursor: pointer;
+    }
+    .adm-btn-light { background: #fef08a; color: #14532d; }
+    .adm-btn-danger { background: #fee2e2; color: #991b1b; }
+    .adm-btn-primary { background: #0f5132; color: #ffffff; }
+
+    .adm-wrap { max-width: 920px; margin: 0 auto; padding: 16px; }
+    .adm-card {
+      background: #ffffff; border: 1px solid #dbe2dc; border-radius: 18px;
+      padding: 16px; box-shadow: 0 4px 16px rgba(15, 23, 42, 0.05);
+    }
+
+    /* Login */
+    .adm-login { max-width: 380px; margin: 48px auto; }
+    .adm-login h1 { font-size: 20px; font-weight: 900; margin-bottom: 6px; color: #0f5132; }
+    .adm-login p { font-size: 12.5px; color: #4b5563; margin-bottom: 14px; }
+    .adm-field { margin-bottom: 12px; }
+    .adm-field label { display: block; font-size: 12px; font-weight: 700; margin-bottom: 5px; }
+    .adm-input {
+      width: 100%; padding: 11px 12px; border-radius: 11px;
+      border: 1.5px solid #cbd5e1; font-size: 14px; outline: none;
+    }
+    .adm-input:focus { border-color: #0f5132; }
+    .adm-err { color: #b91c1c; font-size: 12px; font-weight: 700; margin-bottom: 10px; min-height: 18px; }
+
+    /* Layout */
+    .adm-grid { display: grid; grid-template-columns: 290px 1fr; gap: 14px; }
+    @media (max-width: 720px) { .adm-grid { grid-template-columns: 1fr; } }
+
+    .adm-users { max-height: 520px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+    .adm-user-item {
+      border: 1.5px solid #e2e7e2; border-radius: 13px; padding: 10px 12px;
+      background: #f9fafb; cursor: pointer; text-align: left;
+    }
+    .adm-user-item.active { border-color: #0f5132; background: #ecfdf5; }
+    .adm-user-phone { font-size: 13.5px; font-weight: 800; color: #111827; }
+    .adm-user-meta { font-size: 11px; color: #4b5563; margin-top: 2px; }
+    .adm-badge {
+      display: inline-block; margin-top: 5px; font-size: 10px; font-weight: 800;
+      padding: 2px 7px; border-radius: 999px; background: #fef9c3; color: #713f12;
+    }
+
+    .adm-chat-box {
+      height: 380px; overflow-y: auto; background: #f8faf9;
+      border: 1px solid #dce3de; border-radius: 14px; padding: 12px;
+      display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px;
+    }
+    .adm-msg { max-width: 82%; padding: 9px 12px; border-radius: 13px; font-size: 13px; }
+    .adm-msg.user { align-self: flex-start; background: #ffffff; border: 1px solid #dbe2dc; }
+    .adm-msg.support { align-self: flex-end; background: #0f5132; color: #ffffff; }
+    .adm-msg-time { font-size: 10px; opacity: 0.75; margin-top: 3px; }
+
+    .adm-reply-form { display: flex; gap: 8px; }
+  </style>
+</head>
+<body>
+  <header class="adm-header">
+    <div>
+      <div class="adm-title">Easy Wallet Admin</div>
+      <div class="adm-sub" id="admStatusText">Locked</div>
+    </div>
+    <div id="admTopActions"></div>
+  </header>
+
+  <main class="adm-wrap">
+    <!-- Login Screen -->
+    <section class="adm-card adm-login" id="admLoginSection">
+      <h1>Support Login</h1>
+      <p>Enter your Admin PIN to open saved user chats and send replies.</p>
+      <div class="adm-field">
+        <label>Admin Label (Optional)</label>
+        <input type="text" class="adm-input" id="admNameInput" placeholder="Support" />
+      </div>
+      <div class="adm-field">
+        <label>Admin PIN</label>
+        <input type="password" class="adm-input" id="admPinInput" placeholder="Enter PIN" />
+      </div>
+      <div class="adm-err" id="admLoginErr"></div>
+      <button type="button" class="adm-btn adm-btn-primary" style="width:100%; padding:12px;" onclick="loginAdmin()">Unlock Panel</button>
+    </section>
+
+    <!-- Panel Screen -->
+    <section id="admPanelSection" style="display:none;">
+      <div class="adm-grid">
+        <div class="adm-card">
+          <div style="font-size:14px; font-weight:800; margin-bottom:10px;">Users &amp; Chats</div>
+          <input type="search" class="adm-input" id="admSearchInput" placeholder="Search phone or name..." oninput="renderUserList()" style="margin-bottom:10px; padding:9px 11px; font-size:13px;" />
+          <div class="adm-users" id="admUserList"></div>
+        </div>
+
+        <div class="adm-card">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+            <div>
+              <div style="font-size:14.5px; font-weight:800;" id="admActiveUserTitle">Select a user</div>
+              <div style="font-size:11.5px; color:#6b7280;" id="admActiveUserSub">Messages load from Firestore bank_users</div>
+            </div>
+          </div>
+
+          <div class="adm-chat-box" id="admChatBox">
+            <div style="margin:auto; font-size:12.5px; color:#6b7280;">Select any user on the left to view chat.</div>
+          </div>
+
+          <form class="adm-reply-form" onsubmit="sendAdminReply(event)">
+            <input type="text" class="adm-input" id="admReplyInput" placeholder="Write reply to user..." disabled />
+            <button type="submit" class="adm-btn adm-btn-primary" id="admReplyBtn" disabled>Send Reply</button>
+          </form>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-app.js";
+    import { getFirestore, collection, doc, getDoc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-firestore.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyBZsjcSFAoxlFOibkIOBp9OxpUiiHOYGco",
+      authDomain: "taskpay-pakistan.firebaseapp.com",
+      projectId: "taskpay-pakistan",
+      storageBucket: "taskpay-pakistan.firebasestorage.app",
+      messagingSenderId: "191464691846",
+      appId: "1:191464691846:web:b8aa9103e10b7e5b891907"
+    };
+
+    const ADMIN_PIN = "2026";
+    const SESSION_KEY = "ew_admin_unlocked";
+
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+
+    let unsubUsers = null;
+    let usersMap = new Map();
+    let selectedPhone = null;
+
+    function esc(s) {
+      return String(s || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function fmtTime(v) {
+      if (!v) return "";
+      const d = new Date(v);
+      if (Number.isNaN(d.getTime())) return String(v);
+      return d.toLocaleDateString([], { day: "2-digit", month: "short" }) + " • " +
+             d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    }
+
+    function startListening() {
+      if (unsubUsers) unsubUsers();
+      unsubUsers = onSnapshot(collection(db, "bank_users"), (snap) => {
+        usersMap.clear();
+        snap.forEach((d) => {
+          const data = d.data() || {};
+          usersMap.set(d.id, { phone: d.id, ...data });
+        });
+        renderUserList();
+        renderActiveChat();
+      });
+    }
+
+    function enterPanel(label) {
+      try { sessionStorage.setItem(SESSION_KEY, label || "Admin"); } catch (_) {}
+      document.getElementById("admLoginSection").style.display = "none";
+      document.getElementById("admPanelSection").style.display = "block";
+      document.getElementById("admStatusText").textContent = "Unlocked as " + (label || "Admin");
+      document.getElementById("admTopActions").innerHTML =
+        `<button type="button" class="adm-btn adm-btn-danger" onclick="logoutAdmin()">Lock</button>`;
+      startListening();
+    }
+
+    window.loginAdmin = function() {
+      const pin = (document.getElementById("admPinInput").value || "").trim();
+      const label = (document.getElementById("admNameInput").value || "Support").trim();
+      const err = document.getElementById("admLoginErr");
+      if (pin !== ADMIN_PIN) {
+        err.textContent = "Invalid Admin PIN.";
+        return;
+      }
+      err.textContent = "";
+      enterPanel(label);
+    };
+
+    window.logoutAdmin = function() {
+      if (unsubUsers) { unsubUsers(); unsubUsers = null; }
+      selectedPhone = null;
+      try { sessionStorage.removeItem(SESSION_KEY); } catch (_) {}
+      document.getElementById("admPanelSection").style.display = "none";
+      document.getElementById("admLoginSection").style.display = "block";
+      document.getElementById("admTopActions").innerHTML = "";
+      document.getElementById("admStatusText").textContent = "Locked";
+      document.getElementById("admPinInput").value = "";
+    };
+
+    window.selectUser = function(phone) {
+      selectedPhone = phone;
+      renderUserList();
+      renderActiveChat();
+      document.getElementById("admReplyInput").disabled = false;
+      document.getElementById("admReplyBtn").disabled = false;
+      document.getElementById("admReplyInput").focus();
+    };
+
+    window.renderUserList = function() {
+      const q = (document.getElementById("admSearchInput").value || "").trim().toLowerCase();
+      const listEl = document.getElementById("admUserList");
+      const items = Array.from(usersMap.values())
+        .filter((u) => {
+          if (!q) return true;
+          return (u.phone || "").toLowerCase().includes(q) || (u.name || "").toLowerCase().includes(q);
+        })
+        .sort((a, b) => {
+          const aMsgs = Array.isArray(a.supportMessages) ? a.supportMessages : [];
+          const bMsgs = Array.isArray(b.supportMessages) ? b.supportMessages : [];
+          const aLast = aMsgs.length ? (aMsgs[aMsgs.length - 1].createdAt || "") : "";
+          const bLast = bMsgs.length ? (bMsgs[bMsgs.length - 1].createdAt || "") : "";
+          return String(bLast).localeCompare(String(aLast));
+        });
+
+      if (!items.length) {
+        listEl.innerHTML = `<div style="font-size:12px; color:#6b7280;">No users found.</div>`;
+        return;
+      }
+
+      listEl.innerHTML = items.map((u) => {
+        const msgs = Array.isArray(u.supportMessages) ? u.supportMessages : [];
+        const last = msgs.length ? msgs[msgs.length - 1].text : "No support messages yet";
+        const active = u.phone === selectedPhone ? "active" : "";
+        return `
+          <button type="button" class="adm-user-item ${active}" onclick="selectUser('${esc(u.phone)}')">
+            <div class="adm-user-phone">${esc(u.phone)}</div>
+            <div class="adm-user-meta">${esc(u.name || "Wallet Holder")} • Bal: ${Number(u.balance || 0).toLocaleString()} Rs</div>
+            <div class="adm-badge">${msgs.length} msgs • ${esc(String(last).slice(0, 28))}</div>
+          </button>
+        `;
+      }).join("");
+    };
+
+    function renderActiveChat() {
+      const box = document.getElementById("admChatBox");
+      const title = document.getElementById("admActiveUserTitle");
+      const sub = document.getElementById("admActiveUserSub");
+
+      if (!selectedPhone || !usersMap.has(selectedPhone)) {
+        title.textContent = "Select a user";
+        sub.textContent = "Messages load from Firestore bank_users";
+        box.innerHTML = `<div style="margin:auto; font-size:12.5px; color:#6b7280;">Select any user on the left to view chat.</div>`;
+        return;
+      }
+
+      const u = usersMap.get(selectedPhone);
+      const msgs = Array.isArray(u.supportMessages) ? u.supportMessages : [];
+      title.textContent = `${u.name || "Wallet Holder"} (${u.phone})`;
+      sub.textContent = `Tokens: ${Number(u.tokens || 0)} • Balance: ${Number(u.balance || 0).toLocaleString()} Rs`;
+
+      if (!msgs.length) {
+        box.innerHTML = `<div style="margin:auto; font-size:12.5px; color:#6b7280;">No messages in this thread yet.</div>`;
+        return;
+      }
+
+      box.innerHTML = msgs.map((m) => {
+        const cls = m.sender === "support" ? "support" : "user";
+        const who = m.sender === "support" ? "Support" : "User";
+        return `
+          <div class="adm-msg ${cls}">
+            <div>${esc(m.text)}</div>
+            <div class="adm-msg-time">${who} • ${esc(fmtTime(m.createdAt || m.time))}</div>
+          </div>
+        `;
+      }).join("");
+      box.scrollTop = box.scrollHeight;
+    }
+
+    window.sendAdminReply = async function(ev) {
+      ev.preventDefault();
+      if (!selectedPhone) return;
+      const input = document.getElementById("admReplyInput");
+      const btn = document.getElementById("admReplyBtn");
+      const text = (input.value || "").trim();
+      if (!text) return;
+
+      btn.disabled = true;
+      try {
+        const ref = doc(db, "bank_users", selectedPhone);
+        const snap = await getDoc(ref);
+        const data = snap.exists() ? snap.data() : {};
+        const msgs = Array.isArray(data.supportMessages) ? data.supportMessages : [];
+        const nextMsgs = msgs.concat([{
+          id: "adm_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
+          sender: "support",
+          text,
+          createdAt: new Date().toISOString()
+        }]);
+        await setDoc(ref, { supportMessages: nextMsgs }, { merge: true });
+        input.value = "";
+      } catch (e) {
+        alert("Reply failed: " + (e.message || "Permission denied"));
+      } finally {
+        btn.disabled = false;
+        input.focus();
+      }
+    };
+
+    try {
+      const saved = sessionStorage.getItem(SESSION_KEY);
+      if (saved) enterPanel(saved);
+    } catch (_) {}
+  </script>
+</body>
+</html>
